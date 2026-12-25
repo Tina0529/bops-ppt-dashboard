@@ -39,7 +39,7 @@ if [ $RC -ne 0 ]; then
   log "=== BOPS 使用不可 rc=$RC ==="; exit 75
 fi
 if [ -z "$DRY" ]; then g pull --rebase -q origin main >> "$LOG" 2>&1 || { log "pull 失敗"; alert "git pull 失败"; exit 1; }; fi
-python3 "$ROOT/scripts/fetch_local.py" --minutes 25 >> "$LOG" 2>&1; RC=$?
+python3 "$ROOT/scripts/fetch_local.py" --minutes 60 >> "$LOG" 2>&1; RC=$?
 if [ $RC -ne 0 ]; then log "=== 取得失敗 rc=$RC ==="; alert "BOPS 取数没有完成（rc=$RC）"; exit 1; fi
 if ! python3 "$ROOT/scripts/build_local.py" --date "$DAY" ${MONTHS:+--months "$MONTHS"} >> "$LOG" 2>&1; then
   g checkout -q -- docs/data; log "=== 集計失敗 ==="; alert "统计脚本出错"; exit 1; fi
