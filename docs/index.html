@@ -98,6 +98,8 @@
   .card.full { margin-top:16px; }
   .note { color:var(--muted-2); font-size:11.5px; margin-top:14px; }
   @media(max-width:760px){ .kpis,.grid2,.trend3{grid-template-columns:1fr;} .period-info{margin-left:0;width:100%;} }
+  .stale { background:#7f1d1d; color:#fff; border-radius:10px; padding:10px 14px; margin:0 0 14px; font-size:13px; font-weight:600; }
+  .stale.hidden { display:none; }
 </style></head>
 <body><div class="wrap">
   <div class="head">
@@ -108,7 +110,12 @@
       <button class="btn" id="themeBtn" title="テーマ切替">🌙</button>
     </div>
   </div>
+  <div class="stale hidden" id="stale"></div>
   <div class="toolbar">
+    <div class="seg" id="segScope" title="社内・テスト用アカウントを含めるか">
+      <button class="seg-btn active" data-s="customer">顧客のみ</button>
+      <button class="seg-btn" data-s="all">社内・テスト込み</button>
+    </div>
     <span class="lbl">統計期間</span>
     <div class="seg" id="seg">
       <button class="seg-btn active" data-key="daily">当日</button>
@@ -133,7 +140,7 @@
     </div>
   </div>
   <div class="panel hidden" id="orgPanel">
-    <h2>組織別 月次推移（生成本数）<select class="osel" id="orgSel" style="margin-left:auto"></select></h2>
+    <h2>組織別 月次推移（作成件数）<select class="osel" id="orgSel" style="margin-left:auto"></select></h2>
     <div class="legend-tip">会社ごとの月次生成本数の推移。グラフは上位6社を個別表示、それ以外は「その他」に集約。表は全社を掲載。</div>
     <div class="orgbar">
       <div class="seg" id="orgSeg">
@@ -164,7 +171,9 @@
 <script>
 const CK = {primary:'#0C5CAB', primary2:'#2f81d6', sky:'#38bdf8', success:'#10b981', warning:'#f59e0b'};
 Chart.defaults.font.family = "'IBM Plex Sans JP','IBM Plex Sans',sans-serif";
-let DATA = {}, charts = {}, currentKey = 'daily';
+let ROOT = {}, DATA = {}, charts = {}, currentKey = 'daily', scope = 'customer';
+try{ if(localStorage.getItem('bops_scope')==='all') scope='all'; }catch(e){}
+function useScope(){ DATA = Object.assign({date:ROOT.date}, (ROOT.segs||{})[scope]); }
 const OPAL = ['#2f81d6','#38bdf8','#10b981','#f59e0b','#a855f7','#f472b6'];
 const OCOL_REST = '#94a3b8';
 const ORG_TOPN = 6;
@@ -187,11 +196,12 @@ function monthNav(){
 }
 function monthData(m){
   if(!m || m===curMonth()) return Promise.resolve(DATA.monthly);
-  if(ARCH[m]) return Promise.resolve(ARCH[m]);
+  const ck = m+'|'+scope;
+  if(ARCH[ck]) return Promise.resolve(ARCH[ck]);
   return fetch('./data/archive/'+m+'.json?_='+Date.now()).then(r=>r.json()).then(a=>{
-    const p = a.dashboard;
+    const p = a.dashboard[scope];
     p.label = a.month+'（'+a.date+' 集計）';
-    ARCH[m] = p; return p;
+    ARCH[ck] = p; return p;
   });
 }
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -200,7 +210,7 @@ function destroy(){ Object.values(charts).forEach(c=>c&&c.destroy()); charts={};
 function axes(free){ const t=tc(); return {x:{grid:{color:t.grid},ticks:{color:t.axis}},y:{grid:{color:t.grid},ticks:{color:t.axis},beginAtZero:!free}}; }
 function titleOpt(x){ return {display:true,text:x,color:tc().text,font:{size:13,weight:'600'},padding:{bottom:10}}; }
 function lineChart(ctx, labels, data, title, color, free){
-  return new Chart(ctx,{type:'line',data:{labels,datasets:[{label:title,data,borderColor:color,backgroundColor:color+'22',fill:true,tension:.3,pointBackgroundColor:color,pointRadius:3,borderWidth:2}]},
+  return new Chart(ctx,{type:'line',data:{labels,datasets:[{label:title,data,borderColor:color,backgroundColor:color+'22',fill:true,spanGaps:true,tension:.3,pointBackgroundColor:color,pointRadius:3,borderWidth:2}]},
     options:{plugins:{legend:{display:false},title:titleOpt(title)},scales:axes(free)}});
 }
 function orgPartial(){
@@ -348,17 +358,18 @@ function draw(p){
   document.getElementById('periodInfo').innerHTML = '<b>'+p.label+'</b>　|　'+p.pp;
   document.getElementById('kpis').innerHTML = p.kpis.map(k=>`<div class="kpi"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}<span class="kpi-unit">${k.unit}</span></div><div class="kpi-delta">${k.delta}</div></div>`).join('');
   document.getElementById('sigBody').innerHTML = p.signals.length ? p.signals.map(s=>`<tr><td>${s.comp}</td><td class="num">${s.cur}</td><td class="num">${s.prev}</td><td class="num ${s.cls}">${s.diff>0?'+':''}${s.diff}</td><td><span class="pill ${s.cls}">${s.lab}</span></td></tr>`).join('') : '<tr><td colspan="5" style="color:var(--muted)">前期データなし</td></tr>';
-  document.getElementById('footNote').textContent = `※ 「純所要時間」= log 間隔 ≥ 1 時間の中断を除外。統計上の未生成 ${p.excluded} 件 / 中断あり ${p.breaks} 件 / 生成成功 ${p.gen_n} 件。`;
+  document.getElementById('footNote').textContent = `※ 「純所要時間」= log 間隔 ≥ 1 時間の中断を除外。納品 ${p.gen_n} 件 / 未納品 ${p.excluded} 件 / 中断あり ${p.breaks} 件。「ユーザー確認待ち」「PPT 制作に入らず」${p.outside||0} 件は件数・完成率に含めません。`
+    + ' 2026-10-20 以降は 1 件 = PPT タスク（チャット）1 件、それ以前は PPT 1 本です。';
   destroy();
   const tp = document.getElementById('trendPanel');
   if(p.trend){ tp.classList.remove('hidden'); const T=p.trend;
-    charts.a=lineChart(t_total,T.labels,T.total,'生成件数の推移',CK.primary,false);
+    charts.a=lineChart(t_total,T.labels,T.total,'作成件数の推移',CK.primary,false);
     charts.b=lineChart(t_comp,T.labels,T.completion,'完成率の推移（%）',CK.success,true);
     charts.c=lineChart(t_slide,T.labels,T.avgslide,'平均秒/頁の推移',CK.warning,true);
   } else tp.classList.add('hidden');
   const C=p.charts, t=tc();
-  charts.daily=new Chart(c_daily,{type:'bar',data:{labels:C.daily.labels,datasets:[{label:'件数',data:C.daily.data,backgroundColor:CK.primary,borderRadius:4,maxBarThickness:40}]},options:{plugins:{legend:{display:false},title:titleOpt('日別 PPT 生成件数')},scales:axes()}});
-  charts.bin=new Chart(c_bin,{type:'bar',data:{labels:C.bins.labels,datasets:[{label:'件数',data:C.bins.data,backgroundColor:CK.sky,borderRadius:4,maxBarThickness:40}]},options:{plugins:{legend:{display:false},title:titleOpt('所要時間分布（生成成功）')},scales:axes()}});
+  charts.daily=new Chart(c_daily,{type:'bar',data:{labels:C.daily.labels,datasets:[{label:'件数',data:C.daily.data,backgroundColor:CK.primary,borderRadius:4,maxBarThickness:40}]},options:{plugins:{legend:{display:false},title:titleOpt('日別 PPT 作成件数')},scales:axes()}});
+  charts.bin=new Chart(c_bin,{type:'bar',data:{labels:C.bins.labels,datasets:[{label:'件数',data:C.bins.data,backgroundColor:CK.sky,borderRadius:4,maxBarThickness:40}]},options:{plugins:{legend:{display:false},title:titleOpt('所要時間分布（納品できたもの）')},scales:axes()}});
   drawOrg();
   charts.comp=new Chart(c_comp,{type:'bar',data:{labels:C.comp.labels,datasets:p.has_prev?[{label:'当期',data:C.comp.cur,backgroundColor:CK.primary,borderRadius:4},{label:'前期',data:C.comp.prev,backgroundColor:t.tmuted,borderRadius:4}]:[{label:'当期',data:C.comp.cur,backgroundColor:CK.primary,borderRadius:4}]},options:{indexAxis:'y',plugins:{legend:{display:p.has_prev,labels:{color:t.axis,boxWidth:12}},title:titleOpt('会社別件数'+(p.has_prev?'（当期 vs 前期）':'（当期）'))},scales:axes()}});
 }
@@ -373,10 +384,22 @@ document.querySelectorAll('#orgSeg .seg-btn').forEach(b=>b.onclick=()=>{
 });
 document.getElementById('mPrev').onclick=()=>{ const i=MONTHS.indexOf(mSel); if(i>0){ mSel=MONTHS[i-1]; render('monthly'); } };
 document.getElementById('mNext').onclick=()=>{ const i=MONTHS.indexOf(mSel); if(i>-1&&i<MONTHS.length-1){ mSel=MONTHS[i+1]; render('monthly'); } };
+function markScope(){ document.querySelectorAll('#segScope .seg-btn').forEach(x=>x.classList.toggle('active', x.dataset.s===scope)); }
+document.querySelectorAll('#segScope .seg-btn').forEach(b=>b.onclick=()=>{
+  scope = b.dataset.s; try{ localStorage.setItem('bops_scope', scope); }catch(e){}
+  markScope(); useScope(); orgSel='__ALL__'; delete document.getElementById('orgSel').dataset.filled; render(currentKey);
+});
+// データが止まっていたら画面で分かるようにする（2026-12 に 25 日間気づかなかった対策）
+function freshness(d){
+  const up = d.updatedAt||d.date, h = (Date.now() - new Date(up.replace(' ','T')+(up.length>10?':00':'T00:00:00')+'+09:00'))/36e5;
+  document.querySelector('.head .sub').textContent = '生成品質モニタリング & 利用意欲インサイト ｜ 最終更新 '+up+'（JST）';
+  if(h > 36){ const e=document.getElementById('stale'); e.classList.remove('hidden');
+    e.textContent = '⚠ データの更新が '+up+' から止まっています。以下の数字は最新ではありません。'; }
+}
 (function init(){
   let t='dark'; try{ t=localStorage.getItem('bops_theme')||'dark'; }catch(e){}
   document.documentElement.dataset.theme=t; document.getElementById('themeBtn').textContent=t==='dark'?'🌙':'☀️';
-  fetch('./data/dashboard.json?_='+Date.now()).then(r=>r.json()).then(d=>{ DATA=d; mSel=curMonth(); render('daily'); })
+  fetch('./data/dashboard.json?_='+Date.now()).then(r=>r.json()).then(d=>{ ROOT=d; useScope(); mSel=curMonth(); freshness(d); markScope(); render('daily'); })
     .catch(e=>{ document.getElementById('periodInfo').textContent='dashboard.json 未生成（CI 実行後に表示）'; });
   fetch('./data/archive/index.json?_='+Date.now()).then(r=>r.ok?r.json():{months:[]}).then(x=>{
     MONTHS = x.months||[];

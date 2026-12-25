@@ -73,6 +73,7 @@
   dialog.pw .err { color:#f87171; font-size:12px; min-height:18px; margin-top:6px; }
   dialog.pw .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
   @media(max-width:640px){ .topic{max-width:160px;} }
+  .stale { background:#7f1d1d; color:#fff; border-radius:10px; padding:10px 14px; margin:0 0 14px; font-size:13px; font-weight:600; }
 </style></head>
 <body><div class="wrap">
   <div class="head">
@@ -84,7 +85,12 @@
     </div>
   </div>
 
+  <div class="stale" id="stale" hidden></div>
   <div class="toolbar">
+    <div class="seg" id="segScope" title="社内・テスト用アカウントを含めるか">
+      <button class="seg-btn" data-s="customer">顧客のみ</button>
+      <button class="seg-btn" data-s="all">社内・テスト込み</button>
+    </div>
     <div class="seg" id="seg">
       <button class="seg-btn active" data-k="daily">当日</button>
       <button class="seg-btn" data-k="weekly">当週</button>
@@ -125,26 +131,31 @@ const COLS = [
   {k:'dl', label:'DL', dl:true, nosort:true},
   {k:'username', label:'ユーザー'},
   {k:'company', label:'会社'},
+  {k:'segment', label:'区分'},
   {k:'strategy', label:'戦略'},
   {k:'status', label:'状態', badge:true},
   {k:'issue', label:'Issue', link:true},
-  {k:'slideCount', label:'スライド数(一覧)', num:true},
-  {k:'actualSlides', label:'実際', num:true},
-  {k:'statSlides', label:'統計用', num:true},
+  {k:'slideCount', label:'スライド数(一覧)', num:true, unk:true},
+  {k:'files', label:'納品数', num:true},
+  {k:'actualSlides', label:'実際', num:true, unk:true},
+  {k:'statSlides', label:'統計用', num:true, unk:true},
   {k:'createdAt', label:'作成日時'},
   {k:'startTime', label:'開始'},
   {k:'endTime', label:'終了'},
   {k:'durationSec', label:'所要(秒)', num:true, brk:true},
   {k:'mmss', label:'mm:ss', brk:true},
   {k:'logsCount', label:'ログ件数', num:true},
-  {k:'avgPerSlide', label:'平均秒/頁', num:true, brk:true},
-  {k:'reason', label:'未做成原因'},
+  {k:'avgPerSlide', label:'平均秒/頁', num:true, brk:true, unk:true},
+  {k:'reason', label:'未納品の理由・エラー'},
   {k:'breakCount', label:'中断回数', num:true},
   {k:'maxGapSec', label:'最大中断(秒)', num:true},
 ];
 
 let DATA = {daily:[], weekly:[], monthly:[]}, META = {};
-let cur = 'daily', sortKey = 'id', sortDir = -1, query = '';
+let cur = 'daily', sortKey = 'createdAt', sortDir = -1, query = '', scope = 'customer';
+try{ if(localStorage.getItem('bops_scope')==='all') scope='all'; }catch(e){}
+const inScope = x => scope==='all' || x.segment==='顧客';
+const list = k => (DATA[k]||[]).filter(inScope);
 
 function applyTheme(t){
   document.documentElement.dataset.theme = t;
@@ -154,7 +165,7 @@ function applyTheme(t){
 document.getElementById('themeBtn').onclick = ()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
 
 function rows(){
-  let r = (DATA[cur]||[]).slice();
+  let r = list(cur);
   if(query){
     const q = query.toLowerCase();
     r = r.filter(x => [x.topic,x.username,x.company,x.strategy,x.issueNo&&('#'+x.issueNo)].some(v => (v||'').toLowerCase().includes(q)));
@@ -168,7 +179,7 @@ function rows(){
 }
 
 function renderHead(){
-  document.getElementById('thead').innerHTML = COLS.map(c=>{
+  document.getElementById('thead').innerHTML = cols().map(c=>{
     const sorted = c.k===sortKey;
     return `<th data-k="${c.k}" class="${sorted?'sorted':''}" data-dir="${sorted?(sortDir>0?'▲':'▼'):''}">${c.label}</th>`;
   }).join('');
@@ -180,14 +191,20 @@ function renderHead(){
   });
 }
 
+function emptyMsg(){
+  const all = (DATA[cur]||[]).length;
+  if(query) return '絞り込みに合うデータはありません';
+  return scope==='customer' && all ? `この期間に顧客が作成した PPT はありません（社内・テストは ${all} 行。「社内・テスト込み」で表示）` : 'この期間のデータはありません';
+}
 function render(){
   renderHead();
   const r = rows();
   document.getElementById('tbody').innerHTML = r.map(x=>{
     const ex = x.excluded ? 'excluded':'';
     const bk = (x.breakCount>0) ? 'brk':'';
-    return `<tr class="${ex} ${bk}">` + COLS.map(c=>{
+    return `<tr class="${ex} ${bk}">` + cols().map(c=>{
       let v = x[c.k]; if(v===undefined||v===null) v='';
+      if(c.unk && !v) v='—';   // ページ数が分からないもの
       const cls = (c.num?'num ':'') + (c.cls||'') + (c.brk&&bk?' brkcell':'');
       if(c.dl){
         const f = fileOf(x);
@@ -200,12 +217,12 @@ function render(){
         return `<td class="${cls}"><a class="issue" href="${x.issueUrl}" target="_blank" rel="noopener" title="${t}">#${x.issueNo}${x.issueKind?' '+x.issueKind:''}</a></td>`;
       }
       if(c.badge) v = `<span class="badge">${v||'—'}</span>`;
-      else if(c.cls==='topic') return `<td class="${cls}" title="${String(v).replace(/"/g,'&quot;')}">${v}</td>`;
+      else if(c.cls==='topic') return `<td class="${cls}" title="${esc(v)}">${esc(v)}</td>`;
       return `<td class="${cls}">${v}</td>`;
     }).join('') + `</tr>`;
-  }).join('') || `<tr><td colspan="${COLS.length}" style="padding:20px;color:var(--muted)">該当データなし</td></tr>`;
-  const total=(DATA[cur]||[]).length, shown=r.length, exn=(DATA[cur]||[]).filter(x=>x.excluded).length;
-  document.getElementById('count').textContent = `${shown}/${total} 件表示${query?'（絞込中）':''} · 未生成 ${exn} 件`;
+  }).join('') || `<tr><td colspan="${COLS.length}" style="padding:20px;color:var(--muted)">${emptyMsg()}</td></tr>`;
+  const L=list(cur), total=L.length, shown=r.length, out=L.filter(x=>!x.scope).length, exn=L.filter(x=>x.excluded&&x.scope).length;
+  document.getElementById('count').textContent = `${shown}/${total} 件表示${query?'（絞込中）':''} · 納品 ${total-out-exn} / 未納品 ${exn} / 対象外 ${out}`;
   document.querySelectorAll('#tbody button.dl').forEach(b=>b.onclick=()=>downloadOne(b));
   const nf = r.filter(fileOf).length, bb = document.getElementById('bulkBtn');
   bb.hidden = !FILES.ready;
@@ -216,6 +233,7 @@ function render(){
 //   files/index.json: {files:{id:{m:月,n:ファイル名,s:サイズ}}} / files/meta.json: PBKDF2 salt・反復回数・口令確認用 check
 //   暗号化は scripts/encrypt_files.py（CI の PPT_FILE_KEY）。保存は当月＋前月、旧方式（テンプレート）PPT はファイルなし。
 const FILES = {ready:false, idx:{}, meta:null, key:null};
+const cols = () => COLS.filter(c => !c.dl || FILES.ready);   // 暗号化ファイルを置いていない間は DL 列を出さない
 let BUSY = false;
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const kb = n => n>=1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(n/1024))+' KB';
@@ -310,6 +328,13 @@ async function downloadBulk(){
 }
 document.getElementById('bulkBtn').onclick = downloadBulk;
 
+function markScope(){ document.querySelectorAll('#segScope .seg-btn').forEach(x=>x.classList.toggle('active', x.dataset.s===scope)); }
+markScope();
+let subText = ()=>'';
+document.querySelectorAll('#segScope .seg-btn').forEach(b=>b.onclick=()=>{
+  scope=b.dataset.s; try{ localStorage.setItem('bops_scope', scope); }catch(e){}
+  markScope(); document.getElementById('sub').textContent = subText(); render();
+});
 document.querySelectorAll('#seg .seg-btn').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#seg .seg-btn').forEach(x=>x.classList.remove('active'));
   b.classList.add('active'); cur=b.dataset.k; query=''; document.getElementById('search').value=''; render();
@@ -319,10 +344,10 @@ document.getElementById('search').oninput = e=>{ query=e.target.value.trim(); re
 (function init(){
   let t='dark'; try{ t=localStorage.getItem('bops_theme')||'dark'; }catch(e){}
   applyTheme(t);
-  const FOOT = `※ 灰色行＝統計上の未生成（status 空/created かつ logsCount≤1）。黄色セル＝中断（log 間隔 ≥ 1 時間）あり。`+
-      `列は Excel 明細に準拠。列ヘッダクリックでソート。<br>`+
-      `※ DL＝生成された PPTX のダウンロード（初回のみ口令を入力、ブラウザ内で復号）。「一括ダウンロード」は表示中（タブ＋絞り込み）の行を ZIP にまとめる。`+
-      `ファイルは当月と前月分のみ。旧方式（テンプレート選択）の PPT は BOPS にファイルが無いため「—」。`;
+  const foot = () => `※ 灰色行＝未納品、または対象外（「ユーザー確認待ち」「PPT 制作に入らず」。件数・完成率に含めない）。列ヘッダクリックでソート。<br>`+
+      `※ 2026-10-20 以降は 1 行＝PPT タスク（チャット）1 件。所要は処理時間の合計で、ユーザーの待ち時間は含みません。ページ数が確認できないものは「—」。それ以前は 1 行＝PPT 1 本（黄色セル＝1 時間以上の中断あり）。<br>`+
+      (FILES.ready ? `※ DL＝生成された PPTX のダウンロード（初回のみ口令を入力、ブラウザ内で復号）。「一括ダウンロード」は表示中（タブ＋絞り込み）の行を ZIP にまとめる。`+
+      `ファイルは当月と前月分のみ。旧方式（テンプレート選択）の PPT は BOPS にファイルが無いため「—」。` : '');
   const qMonth = new URLSearchParams(location.search).get('month');
   const fail = ()=>{
     document.getElementById('sub').textContent = 'データの読み込みに失敗しました';
@@ -369,16 +394,26 @@ document.getElementById('search').oninput = e=>{ query=e.target.value.trim(); re
         const back = document.createElement('a');
         back.className='btn'; back.href='./detail.html'; back.textContent='最新の明細へ';
         document.querySelector('.right').prepend(back);
-        document.getElementById('sub').textContent =
-          `${qMonth} 月間明細（${a.date} 集計）｜ ${DATA.monthly.length} 件`;
-        document.getElementById('foot').innerHTML = FOOT;
+        subText = ()=>`${qMonth} 月間明細（${a.date} まで）｜ ${list('monthly').length} 行`;
+        document.getElementById('sub').textContent = subText();
+        document.getElementById('foot').innerHTML = foot();
         render();
       });
     }
     DATA = {daily:annotate(d.daily||[]), weekly:annotate(d.weekly||[]), monthly:annotate(d.monthly||[])};
-    document.getElementById('sub').textContent =
-      `基準日 ${d.date||'?'} ｜ 当日 ${DATA.daily.length} 件 / 当週 ${DATA.weekly.length} 件 / 当月 ${DATA.monthly.length} 件`;
-    document.getElementById('foot').innerHTML = FOOT;
+    subText = ()=>`基準日 ${d.date||'?'}（最終更新 ${d.updatedAt||'?'}）｜ 当日 ${list('daily').length} 行 / 当週 ${list('weekly').length} 行 / 当月 ${list('monthly').length} 行`;
+    document.getElementById('sub').textContent = subText();
+    const up = d.updatedAt||d.date||'';
+    if(up && (Date.now()-new Date(up.replace(' ','T')+(up.length>10?':00':'T00:00:00')+'+09:00'))/36e5 > 36){
+      const e = document.getElementById('stale'); e.hidden = false;
+      e.textContent = '⚠ データの更新が '+up+' から止まっています。以下は最新ではありません。';
+    }
+    document.getElementById('foot').innerHTML = foot();
+    // 開いた時点で当日が 0 行なら、行のある期間（当週→当月）を最初に見せる
+    if(!list('daily').length){
+      const k = ['weekly','monthly'].find(p=>list(p).length);
+      if(k){ cur = k; document.querySelectorAll('#seg .seg-btn').forEach(x=>x.classList.toggle('active', x.dataset.k===k)); }
+    }
     render();
   }).catch(fail);
 })();

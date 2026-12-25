@@ -1,5 +1,39 @@
 # BOPS PPT Dashboard
 
+## 現在の運用（2026-12-25〜）★ここを先に読む
+
+BOPS は 2026-12 から二次認証が必須になり、GitHub Actions からはログインできない（12/1〜12/5 は毎回失敗し、
+ページは 11/30 で止まっていた）。**いまは denya の Mac で更新する。** Actions のワークフローは停止のまま。
+
+- 実行: launchd `com.denya.ppt-dashboard`（毎日 22:05 / 23:50 / 08:30）→ `scripts/run_local.sh`
+  - 専用 clone `~/.local/share/bops-ppt-dashboard/repo` で動く。ログは `~/.local/share/bops-ppt-dashboard/logs/`
+  - 昼 12 時より前の実行は**前日**を基準日にする
+  - 失敗したら「GBase AIPPT 品质每日监控（新）」群に 1 日 1 回だけ通知。ページにも 36 時間以上止まったら赤い警告が出る
+- 流れ: `fetch_local.py`（常駐ブラウザ dy-bops-web で読む。結果は手元の `cache.json`、公開しない）
+  → `build_local.py`（集計して `docs/data/` に出力）→ push
+- 手動: `scripts/run_local.sh`、試すだけなら `DRY=1`、基準日指定は `DATE=2026-12-24`、
+  過去月の作り直しは `MONTHS=2026-10,2026-11`
+- キャッシュを失ったとき: `python3 scripts/fetch_local.py --since 2026-10-20 --minutes 90`
+
+### 集計の口径
+
+| | 2026-10-20 以降 | 2026-10-19 以前 |
+|---|---|---|
+| 1 件の単位 | PPT タスク 1 件（期間内に動きがあったチャット） | PPT 1 本 |
+| 完成 | 期間内に `outputs/` へ pptx が出た | 従来の `classify()` |
+| 件数・完成率に入れない | 「ユーザー確認待ち」「PPT 制作に入らず」 | なし |
+
+- 毎晩の Lark 日報・週報（`fetch_chat_ppt.py`）と同じ判定を使う。
+- 表示は「顧客のみ」が既定。「社内・テスト込み」に切り替えられる。区分は `bops-ppt-weekly-stats/config.json`。
+- 日をまたいで続いたタスクは両方の日に 1 件ずつ入るので、日別の合計は月の件数より少し多くなることがある。
+- ページ数は QA 画像から読む。確認できないものは「—」とし、秒/頁の平均には入れない。
+- 2026-01〜05 は明細が無く、会社別の月次件数だけ（`trend_org_monthly.csv`）。`trend_*.csv` は以後更新しない。
+- PPT のダウンロード列は未開通（`PPT_FILE_KEY` 未設定。本機方式では pptx 本体を取得していない）。
+
+以下は GitHub Actions で動かしていた頃（〜2026-11-30）の説明。
+
+---
+
 BOPS の PPT 生成記録を**毎晩 20:00 JST に自動集計**し、GitHub Pages で公開する
 ダッシュボード。当日/当週/当月の KPI・推移トレンド・使用意欲シグナル＋**明細ページ**を
 ブラウザで直接閲覧でき、毎晩 Lark に図表カード（クリック可能な Pages リンク付き）を通知する。
