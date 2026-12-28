@@ -280,7 +280,7 @@
   "ALL|確認カード文案品質": {
     "issue_url": "https://github.com/sparticleinc/gbase-knowledge/issues/293",
     "state": "open",
-    "last_seen": "2026-09-18",
+    "last_seen": "2026-12-28",
     "note": "確認カード選択肢の日本語誤字・中英文混入。2026-09-18 に 2207/2209/2210/2211 で確認"
   },
   "Derrick|当社クラウドサービスの普及": {
@@ -636,5 +636,13 @@
       "2126151098625863765"
     ],
     "note": "SSE 断开→busy_interrupted 致未交付，归入 #681 追记"
+  },
+  "CBP管理者|確認カード偽入力選択肢": {
+    "issue_url": "https://github.com/sparticleinc/gbase-knowledge/issues/293#issuecomment-8150418318",
+    "state": "open",
+    "last_seen": "2026-12-28",
+    "company": "アビームコンサルティング",
+    "chatId": "2137457982368550928",
+    "kind": "追記"
   }
 }
